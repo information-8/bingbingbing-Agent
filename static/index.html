@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>冰冰冰-Agent</title>
+<style>
+  :root {
+    --bg: #f6f8fb;
+    --panel: #ffffff;
+    --border: #e4e9f2;
+    --text: #1e293b;
+    --muted: #64748b;
+    --brand: #2563eb;
+    --brand-soft: #eff6ff;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --warn-bg: #fffbeb;
+    --warn-border: #f59e0b;
+    --ok: #16a34a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); height: 100vh; display: flex; overflow: hidden;
+  }
+  /* 左侧会话栏 */
+  .sidebar {
+    width: 260px; background: var(--panel); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; flex-shrink: 0;
+  }
+  .brand { padding: 20px 18px 14px; border-bottom: 1px solid var(--border); }
+  .brand h1 { font-size: 21px; letter-spacing: 1px; display: flex; align-items: center; gap: 8px; }
+  .brand h1 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brand); display: inline-block; }
+  .brand p { font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .new-chat-btn {
+    margin: 14px 14px 10px; padding: 10px; border: 1px dashed #b6c5e0; border-radius: 8px;
+    background: #f8faff; color: var(--brand); font-weight: 600; cursor: pointer; font-size: 14px;
+  }
+  .new-chat-btn:hover { background: var(--brand-soft); }
+  .session-list { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+  .session-item {
+    padding: 10px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    border: 1px solid transparent;
+  }
+  .session-item:hover { background: #f1f5fb; }
+  .session-item.active { background: var(--brand-soft); border-color: #bfdbfe; }
+  .session-meta { min-width: 0; flex: 1; }
+  .session-title {
+    font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .session-sub { font-size: 11px; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; align-items: center; }
+  .del-btn { border: none; background: transparent; color: #94a3b8; cursor: pointer; font-size: 16px; padding: 2px 5px; border-radius: 4px; }
+  .del-btn:hover { color: var(--danger); background: var(--danger-soft); }
+
+  .badge { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 10px; font-weight: 600; }
+  .badge-running { background: #dbeafe; color: #1d4ed8; }
+  .badge-approval { background: #fef3c7; color: #b45309; }
+  .badge-stopped { background: #ffedd5; color: #c2410c; }
+  .badge-idle { background: #e2e8f0; color: #475569; }
+  .badge-error { background: #fee2e2; color: #dc2626; }
+
+  /* 主区域 */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    height: 60px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 22px; flex-shrink: 0;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .topbar-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+  .thread-tag { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); background: #f1f5f9; padding: 2px 7px; border-radius: 4px; }
+  .topbar-actions { display: flex; gap: 8px; }
+
+  /* 工作区选择器（仿 WorkBuddy） */
+  .ws-picker { position: relative; flex-shrink: 0; }
+  .ws-btn {
+    display: flex; align-items: center; gap: 6px; max-width: 240px;
+    border: 1px solid var(--border); background: #f8fafc; color: var(--text);
+    padding: 6px 11px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+  }
+  .ws-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+  .ws-btn svg { width: 15px; height: 15px; color: var(--brand); flex-shrink: 0; }
+  .ws-btn-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+  .ws-caret { font-size: 11px; color: var(--muted); }
+  .ws-dropdown {
+    display: none; position: absolute; top: calc(100% + 6px); left: 0; width: 300px;
+    background: #fff; border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 10px 32px rgba(15, 23, 42, 0.14); z-index: 300; padding: 10px;
+  }
+  .ws-dropdown.open { display: block; }
+  .ws-search-wrap { display: flex; align-items: center; gap: 6px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; margin-bottom: 8px; }
+  .ws-search-wrap input { border: none; outline: none; background: transparent; width: 100%; font-size: 13px; font-family: inherit; color: var(--text); }
+  .ws-list { max-height: 280px; overflow-y: auto; }
+  .ws-item {
+    display: flex; align-items: center; gap: 9px; padding: 8px 9px; border-radius: 8px;
+    cursor: pointer; color: #334155;
+  }
+  .ws-item:hover { background: #f1f5f9; }
+  .ws-item.active { background: #f1f5f9; font-weight: 600; color: var(--text); }
+  .ws-item svg { width: 17px; height: 17px; color: #475569; flex-shrink: 0; }
+  .ws-item-text { min-width: 0; flex: 1; }
+  .ws-item-name { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-item-path { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .ws-check { color: var(--brand); font-size: 13px; font-weight: 700; flex-shrink: 0; }
+  .ws-divider { height: 1px; background: var(--border); margin: 8px 2px; }
+  .ws-action {
+    display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 9px;
+    border: none; background: transparent; border-radius: 8px; cursor: pointer;
+    font-size: 13.5px; color: #334155; text-align: left; font-family: inherit;
+  }
+  .ws-action:hover { background: #f1f5f9; }
+  .ws-action svg { width: 17px; height: 17px; color: #475569; }
+  .ws-empty { text-align: center; color: var(--muted); font-size: 12px; padding: 14px 0; }
+
+  /* 本地文件夹浏览弹窗 */
+  .modal-mask {
+    display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.38);
+    z-index: 500; align-items: center; justify-content: center;
+  }
+  .modal-mask.open { display: flex; }
+  .modal-card { width: 580px; max-width: 92vw; background: #fff; border-radius: 14px; padding: 20px 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.2); }
+  .modal-card h3 { font-size: 16px; margin-bottom: 14px; }
+  .fs-bar { display: flex; gap: 8px; margin-bottom: 10px; }
+  .fs-bar input { flex: 1; border: 1px solid #cbd5e1; border-radius: 7px; padding: 8px 10px; font-size: 13px; font-family: Consolas, "Microsoft YaHei", monospace; outline: none; }
+  .fs-drives { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .fs-drive { font-size: 12px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 5px; background: #f8fafc; cursor: pointer; }
+  .fs-drive:hover { background: var(--brand-soft); }
+  .fs-list { height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: #fafbfc; }
+  .fs-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  .fs-item:hover { background: #e8effb; }
+  .fs-item svg { width: 16px; height: 16px; color: #d97706; flex-shrink: 0; }
+  .modal-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; gap: 10px; }
+  .modal-foot-btns { display: flex; gap: 8px; flex-shrink: 0; }
+  .ws-hint-tag { font-size: 11px; color: var(--muted); }
+  .btn {
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    padding: 7px 14px; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 600;
+  }
+  .btn:hover:not(:disabled) { filter: brightness(0.97); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-stop { border-color: #fecaca; color: var(--danger); background: var(--danger-soft); }
+  .btn-resume { border-color: #bbf7d0; color: var(--ok); background: #f0fdf4; }
+  .btn-primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+  .workspace { flex: 1; display: flex; min-height: 0; }
+  .chat-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .messages { flex: 1; overflow-y: auto; padding: 22px 28px 12px; }
+  .empty-hint { text-align: center; color: var(--muted); margin-top: 80px; line-height: 1.9; }
+  .empty-hint h2 { color: var(--text); font-size: 24px; margin-bottom: 8px; }
+
+  .msg { margin-bottom: 16px; max-width: 860px; }
+  .msg-user {
+    margin-left: auto; background: var(--brand); color: #fff; padding: 11px 15px;
+    border-radius: 14px 14px 4px 14px; width: fit-content; max-width: 78%; white-space: pre-wrap; line-height: 1.6;
+  }
+  .msg-assistant {
+    background: var(--panel); border: 1px solid var(--border); padding: 13px 16px;
+    border-radius: 12px; border-top-left-radius: 4px; line-height: 1.7;
+  }
+  .msg-role { font-size: 12px; font-weight: 700; color: var(--brand); margin-bottom: 6px; }
+  .msg-content pre {
+    background: #0f172a; color: #e2e8f0; padding: 10px 12px; border-radius: 7px; overflow-x: auto;
+    font-size: 12.5px; margin: 8px 0; font-family: Consolas, monospace;
+  }
+  .msg-content code { font-family: Consolas, monospace; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .msg-content pre code { background: transparent; padding: 0; color: inherit; }
+
+  .tool-calls { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .tool-chip {
+    font-family: Consolas, monospace; font-size: 12px; background: #f8fafc; border: 1px solid var(--border);
+    padding: 6px 10px; border-radius: 6px; color: #334155; white-space: pre-wrap; word-break: break-all;
+  }
+  .tool-name { color: var(--brand); font-weight: 700; }
+
+  .tool-result {
+    margin: -8px 0 14px 18px; border-left: 3px solid #cbd5e1; background: #f8fafc;
+    border-radius: 0 8px 8px 0; padding: 6px 12px; max-width: 800px;
+  }
+  .tool-result summary { cursor: pointer; font-size: 12px; color: var(--muted); font-family: Consolas, monospace; }
+  .tool-result pre {
+    margin-top: 6px; font-size: 12px; font-family: Consolas, monospace; white-space: pre-wrap;
+    word-break: break-all; color: #334155; max-height: 260px; overflow-y: auto;
+  }
+
+  .notice {
+    margin: 10px auto; max-width: 860px; padding: 9px 14px; border-radius: 8px; font-size: 13px;
+    background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
+  }
+  .notice-warn { background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
+  .notice-error { background: var(--danger-soft); border-color: #fecaca; color: var(--danger); }
+
+  /* 审批卡片 */
+  .approval-card {
+    max-width: 860px; margin: 14px 0; background: var(--warn-bg); border: 1.5px solid var(--warn-border);
+    border-radius: 12px; padding: 15px 18px;
+  }
+  .approval-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .approval-title { font-weight: 700; color: #92400e; font-size: 14px; }
+  .approval-tool {
+    font-family: Consolas, monospace; font-size: 12px; background: #fef3c7; color: #92400e;
+    padding: 2px 8px; border-radius: 4px; font-weight: 700;
+  }
+  .approval-body {
+    background: #fff; border: 1px solid #fde68a; border-radius: 7px; padding: 10px 12px;
+    font-family: Consolas, monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-all;
+    max-height: 240px; overflow-y: auto; margin-bottom: 10px;
+  }
+  .approval-reason {
+    width: 100%; padding: 8px 10px; border: 1px solid #fcd34d; border-radius: 6px;
+    font-size: 13px; margin-bottom: 10px; background: #fff; font-family: inherit;
+  }
+  .approval-actions { display: flex; gap: 10px; align-items: center; }
+  .btn-approve { background: var(--ok); color: #fff; border-color: var(--ok); font-size: 14px; padding: 8px 22px; }
+  .btn-reject { background: #fff; color: var(--danger); border-color: #fca5a5; font-size: 14px; padding: 8px 22px; }
+
+  .approval-bar {
+    align-items: center; gap: 10px; max-width: 1100px; margin: 0 auto 10px;
+    background: var(--warn-bg); border: 1.5px solid var(--warn-border); border-radius: 9px; padding: 9px 12px;
+  }
+  .ab-info { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+  .ab-tag { background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 4px; flex-shrink: 0; }
+  .ab-summary { font-family: Consolas, monospace; font-size: 12px; color: #78350f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ab-reason { width: 180px; padding: 6px 8px; border: 1px solid #fcd34d; border-radius: 6px; font-size: 12px; flex-shrink: 0; }
+  .ab-btns { display: flex; gap: 8px; flex-shrink: 0; }
+
+  /* 右侧 Todo 面板 */
+  .todo-panel {
+    width: 250px; background: var(--panel); border-left: 1px solid var(--border);
+    padding: 16px 14px; overflow-y: auto; flex-shrink: 0;
+  }
+  .todo-panel h3 { font-size: 14px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .todo-count { font-size: 11px; color: var(--muted); font-weight: normal; }
+  .todo-item {
+    display: flex; gap: 8px; align-items: flex-start; padding: 8px 9px; border-radius: 7px;
+    margin-bottom: 6px; font-size: 12.5px; line-height: 1.45; background: #f8fafc; border: 1px solid var(--border);
+  }
+  .todo-item.completed { opacity: 0.65; }
+  .todo-item.completed .todo-text { text-decoration: line-through; }
+  .todo-item.in_progress { background: var(--brand-soft); border-color: #bfdbfe; }
+  .todo-box {
+    width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid #94a3b8; flex-shrink: 0; margin-top: 2px;
+    font-size: 10px; display: flex; align-items: center; justify-content: center; color: #fff;
+  }
+  .todo-item.completed .todo-box { background: var(--ok); border-color: var(--ok); }
+  .todo-item.in_progress .todo-box { background: var(--brand); border-color: var(--brand); }
+  .todo-empty { color: var(--muted); font-size: 12px; text-align: center; margin-top: 30px; }
+
+  /* 底部输入区 */
+  .input-area { padding: 10px 28px 16px; background: var(--panel); border-top: 1px solid var(--border); }
+  .input-wrap { display: flex; gap: 10px; align-items: flex-end; max-width: 1100px; margin: 0 auto; }
+  textarea {
+    flex: 1; resize: none; border: 1px solid #cbd5e1; border-radius: 9px; padding: 11px 13px;
+    font-size: 14px; font-family: inherit; height: 50px; max-height: 150px; outline: none; line-height: 1.45;
+  }
+  textarea:focus { border-color: var(--brand); }
+  .send-btn { height: 50px; padding: 0 22px; font-size: 14px; }
+  .input-hint { max-width: 1100px; margin: 6px auto 0; font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; }
+
+  .toast {
+    position: fixed; top: 72px; left: 50%; transform: translateX(-50%); background: #1e293b; color: #fff;
+    padding: 10px 18px; border-radius: 8px; font-size: 13px; z-index: 999; box-shadow: 0 6px 20px rgba(0,0,0,0.18);
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+  <div class="brand">
+    <h1><span class="dot"></span>冰冰冰-Agent</h1>
+    <p>LangGraph Coding Agent Harness</p>
+  </div>
+  <button class="new-chat-btn" onclick="newSession()">+ 新建会话</button>
+  <div class="session-list" id="sessionList"></div>
+</div>
+
+<div class="main">
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="ws-picker" id="wsPicker">
+        <button class="ws-btn" id="btnWorkspace" title="选择工作区（文件操作与 bash 命令所在目录）" onclick="toggleWsDropdown(event)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+          <span class="ws-btn-name" id="wsBtnName">选择工作区</span>
+          <span class="ws-caret">▾</span>
+        </button>
+        <div class="ws-dropdown" id="wsDropdown" onclick="event.stopPropagation()">
+          <div class="ws-search-wrap">
+            <span style="color:#94a3b8;font-size:12px">🔍</span>
+            <input id="wsSearch" type="text" placeholder="搜索工作区" oninput="renderWsList()" />
+          </div>
+          <div class="ws-list" id="wsList"></div>
+          <div class="ws-divider"></div>
+          <button class="ws-action" id="wsPickLocalBtn" onclick="pickLocalFolder()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 11v6M9 14h6"/></svg>
+            <span id="wsPickLocalText">选择本地文件夹</span>
+          </button>
+        </div>
+      </div>
+      <span class="topbar-title" id="topTitle">新会话</span>
+      <span class="thread-tag" id="threadTag">-</span>
+      <span class="badge badge-idle" id="statusBadge">空闲</span>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-stop" id="btnStop" onclick="stopTask()">停止</button>
+      <button class="btn btn-resume" id="btnResume" onclick="resumeTask()">继续</button>
+      <button class="btn" onclick="toggleTodos()" id="btnToggleTodo">Todo 面板</button>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <div class="chat-col">
+      <div class="messages" id="messages"></div>
+      <div class="input-area">
+        <div id="approvalBar" class="approval-bar" style="display:none;"></div>
+        <div class="input-wrap">
+          <textarea id="inputBox" placeholder="给冰冰冰-Agent布置任务…（输入「停止」中途停止任务，输入「继续」从 checkpoint 恢复）"
+            onkeydown="onKeyDown(event)"></textarea>
+          <button class="btn btn-primary send-btn" id="btnSend" onclick="sendMessage()">发送</button>
+        </div>
+        <div class="input-hint">
+          <span>Enter 发送 / Shift+Enter 换行 · 当前工作区：<span id="inputWsPath" title="">-</span></span>
+          <span>bash 与 write 工具执行前需人工审批</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="todo-panel" id="todoPanel">
+      <h3>Todo 待办清单 <span class="todo-count" id="todoCount">0</span></h3>
+      <div id="todoList"><div class="todo-empty">暂无待办事项</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const state = {
+  threadId: null,
+  es: null,
+  status: 'idle',
+  approvals: [],
+  sessions: [],
+  stoppedNotified: false,
+  workspace: '',
+  workspaceName: '',
+  defaultWorkspace: '',
+  workspaces: [],
+};
+
+let pickingFolder = false;
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function renderMarkdownLite(text) {
+  const blocks = [];
+  let s = String(text || '').replace(/```([\s\S]*?)```/g, (_, code) => {
+    blocks.push(`<pre><code>${escapeHtml(code)}</code></pre>`);
+    return `\u0000CODE${blocks.length - 1}\u0000`;
+  });
+  s = escapeHtml(s);
+  s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>')
+       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+       .replace(/\n/g, '<br>');
+  s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
+  return s;
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => { el.style.display = 'none'; }, 2800);
+}
+
+function statusText(st) {
+  return { running: '运行中', approval: '待审批', stopped: '已停止', idle: '空闲', error: '出错' }[st] || st;
+}
+
+function updateStatusUI(st) {
+  state.status = st;
+  const badge = document.getElementById('statusBadge');
+  badge.className = 'badge badge-' + st;
+  badge.textContent = statusText(st);
+  document.getElementById('btnStop').disabled = (st !== 'running');
+  document.getElementById('btnResume').disabled = (st !== 'stopped');
+  renderApprovalBar();
+}
+
+function genId() {
+  return (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : String(Date.now())).slice(0, 12);
+}
+
+function connectEvents(threadId) {
+  if (state.es) { state.es.close(); state.es = null; }
+  if (!threadId) return;
+  const es = new EventSource('/api/events/' + threadId);
+  state.es = es;
+  es.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    handleEvent(ev);
+  };
+}
+
+function handleEvent(ev) {
+  // 非当前会话的事件忽略
+  if (ev.thread_id && state.threadId && ev.thread_id !== state.threadId) return;
+
+  if (ev.type === 'assistant') {
+    if (ev.content) appendAssistant(ev.content, []);
+    if (ev.tool_calls && ev.tool_calls.length) {
+      // 若上面 content 为空未创建气泡，则追加到刚创建的 assistant 卡片里
+      const last = getLastAssistantBody() || appendAssistant('', ev.tool_calls);
+      appendToolChips(ev.tool_calls);
+    }
+  } else if (ev.type === 'tool_result') {
+    appendToolResult(ev);
+  } else if (ev.type === 'todos') {
+    renderTodos(ev.items || []);
+  } else if (ev.type === 'approval_required') {
+    state.approvals = ev.approvals || [];
+    updateStatusUI('approval');
+    renderApprovals();
+    refreshSessions();
+  } else if (ev.type === 'approval_decided') {
+    clearApprovalCards();
+    updateStatusUI('running');
+    const card = document.createElement('div');
+    card.className = 'notice';
+    card.textContent = ev.action === 'approve' ? '已批准，继续执行工具…' : '已拒绝本次操作，模型正在调整方案…';
+    appendNode(card);
+  } else if (ev.type === 'stopped') {
+    updateStatusUI('stopped');
+    clearApprovalCards();
+    if (!state.stoppedNotified) {
+      state.stoppedNotified = true;
+      const card = document.createElement('div');
+      card.className = 'notice notice-warn';
+      card.textContent = '任务已停止，当前进度已保存到 checkpoint。点击右上角「继续」或在输入框输入「继续」即可从断点恢复。';
+      appendNode(card);
+    }
+    refreshSessions();
+  } else if (ev.type === 'done') {
+    state.stoppedNotified = false;
+    clearApprovalCards();
+    updateStatusUI('idle');
+    refreshSessions();
+  } else if (ev.type === 'error') {
+    updateStatusUI('idle');
+    const card = document.createElement('div');
+    card.className = 'notice notice-error';
+    card.textContent = '运行出错：' + ev.message;
+    appendNode(card);
+    refreshSessions();
+  }
+}
+
+function appendNode(node) {
+  const box = document.getElementById('messages');
+  const empty = box.querySelector('.empty-hint');
+  if (empty) empty.remove();
+  box.appendChild(node);
+  box.scrollTop = box.scrollHeight;
+  return node;
+}
+
+function appendUser(text) {
+  const d = document.createElement('div');
+  d.className = 'msg msg-user';
+  d.textContent = text;
+  return appendNode(d);
+}
+
+function appendAssistant(content, toolCalls) {
+  const d = document.createElement('div');
+  d.className = 'msg msg-assistant';
+  d.innerHTML = `<div class="msg-role">冰冰冰-Agent</div><div class="msg-content">${renderMarkdownLite(content)}</div><div class="tool-calls"></div>`;
+  appendNode(d);
+  if (toolCalls && toolCalls.length) renderToolChipsIn(d, toolCalls);
+  return d;
+}
+
+function getLastAssistantBody() {
+  const all = document.querySelectorAll('#messages .msg-assistant');
+  const last = all[all.length - 1];
+  if (!last) return null;
+  // 如果最后一条 assistant 后面已经跟了 tool_result，就不复用
+  if (last.nextElementSibling && (last.nextElementSibling.classList.contains('tool-result') || last.nextElementSibling.classList.contains('msg-user'))) return null;
+  return last;
+}
+
+function appendToolChips(toolCalls) {
+  const last = getLastAssistantBody();
+  if (last) renderToolChipsIn(last, toolCalls);
+}
+
+function renderToolChipsIn(container, toolCalls) {
+  const wrap = container.querySelector('.tool-calls') || container;
+  for (const tc of toolCalls) {
+    const chip = document.createElement('div');
+    chip.className = 'tool-chip';
+    const argsStr = JSON.stringify(tc.args, null, 2);
+    const shortArgs = argsStr.length > 500 ? argsStr.slice(0, 500) + '\n…（已截断显示）' : argsStr;
+    chip.innerHTML = `<span class="tool-name">${escapeHtml(tc.name)}</span> ${escapeHtml(shortArgs)}`;
+    wrap.appendChild(chip);
+  }
+  document.getElementById('messages').scrollTop = 1e9;
+}
+
+function appendToolResult(ev) {
+  const d = document.createElement('details');
+  d.className = 'tool-result';
+  const content = String(ev.content || '');
+  const preview = content.replace(/\s+/g, ' ').slice(0, 90);
+  d.innerHTML = `<summary>工具返回 · ${escapeHtml(ev.name || 'tool')} — ${escapeHtml(preview)}${content.length > 90 ? '…' : ''}</summary><pre>${escapeHtml(content)}</pre>`;
+  appendNode(d);
+}
+
+function clearApprovalCards() {
+  document.querySelectorAll('.approval-card').forEach(el => el.remove());
+  state.approvals = [];
+  renderApprovalBar();
+}
+
+function renderApprovals() {
+  // 注意：这里只清理旧卡片 DOM，不能调 clearApprovalCards()，否则会把 state.approvals 清空
+  document.querySelectorAll('.approval-card').forEach(el => el.remove());
+  renderApprovalBar();
+  if (!state.approvals.length) return;
+  for (const ap of state.approvals) {
+    if (ap.type !== 'approval') continue;
+    const card = document.createElement('div');
+    card.className = 'approval-card';
+    const tool = ap.tool || '';
+    const args = ap.args || {};
+    let preview = '';
+    if (tool === 'bash') {
+      preview = '$ ' + (args.cmd || '');
+    } else if (tool === 'write') {
+      preview = '写入文件：' + (args.path || '') + '\n\n' + (args.content || '');
+    } else {
+      preview = JSON.stringify(args, null, 2);
+    }
+    const wsLine = ap.workspace ? `<div style="font-size:12px;color:#92400e;margin-bottom:6px">执行目录：${escapeHtml(ap.workspace)}</div>` : '';
+    card.innerHTML = `
+      <div class="approval-head">
+        <span class="approval-title">人工审批请求：需要你的同意后才会继续执行</span>
+        <span class="approval-tool">${escapeHtml(tool)}</span>
+      </div>
+      ${wsLine}
+      <div class="approval-body">${escapeHtml(preview)}</div>
+      <input class="approval-reason" type="text" placeholder="拒绝理由（可选，点击同意时忽略）" />
+      <div class="approval-actions">
+        <button class="btn btn-approve btn-agree">同意</button>
+        <button class="btn btn-reject btn-reject-card">拒绝</button>
+      </div>`;
+    const btnApprove = card.querySelector('.btn-agree');
+    const btnReject = card.querySelector('.btn-reject-card');
+    const reasonInput = card.querySelector('input');
+    btnApprove.onclick = () => submitApproval('approve', '', [btnApprove, btnReject, reasonInput]);
+    btnReject.onclick = () => submitApproval('reject', reasonInput.value.trim(), [btnApprove, btnReject, reasonInput]);
+    appendNode(card);
+  }
+}
+
+function renderApprovalBar() {
+  const bar = document.getElementById('approvalBar');
+  if (!bar) return;
+  if (state.status !== 'approval' || !state.approvals.length) {
+    bar.style.display = 'none';
+    bar.innerHTML = '';
+    return;
+  }
+  const first = state.approvals[0] || {};
+  const tool = first.tool || '工具';
+  const args = first.args || {};
+  const brief = tool === 'bash' ? (args.cmd || '') : (args.path || JSON.stringify(args));
+  bar.style.display = 'flex';
+  bar.innerHTML = `
+    <div class="ab-info">
+      <span class="ab-tag">待审批</span>
+      <span class="ab-summary">${escapeHtml(tool)}：${escapeHtml(String(brief).slice(0, 90))}</span>
+    </div>
+    <input class="ab-reason" type="text" placeholder="拒绝理由(可选)" />
+    <div class="ab-btns">
+      <button class="btn btn-approve ab-agree">同意</button>
+      <button class="btn btn-reject ab-reject">拒绝</button>
+    </div>`;
+  const btnAgree = bar.querySelector('.ab-agree');
+  const btnReject = bar.querySelector('.ab-reject');
+  const reasonInput = bar.querySelector('.ab-reason');
+  btnAgree.onclick = () => submitApproval('approve', '', [btnAgree, btnReject, reasonInput]);
+  btnReject.onclick = () => submitApproval('reject', reasonInput.value.trim(), [btnAgree, btnReject, reasonInput]);
+}
+
+async function submitApproval(action, reason, inputs) {
+  inputs.forEach(el => el.disabled = true);
+  try {
+    const res = await fetch('/api/approve', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thread_id: state.threadId, action, reason })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.detail || '审批提交失败');
+      inputs.forEach(el => el.disabled = false);
+      return;
+    }
+    updateStatusUI('running');
+  } catch (e) {
+    toast('网络错误：' + e.message);
+    inputs.forEach(el => el.disabled = false);
+  }
+}
+
+function renderTodos(items) {
+  document.getElementById('todoCount').textContent = items.length;
+  const box = document.getElementById('todoList');
+  if (!items.length) {
+    box.innerHTML = '<div class="todo-empty">暂无待办事项</div>';
+    return;
+  }
+  box.innerHTML = items.map(it => {
+    const st = it.status || 'pending';
+    const mark = st === 'completed' ? '✓' : (st === 'in_progress' ? '●' : '');
+    return `<div class="todo-item ${escapeHtml(st)}"><span class="todo-box">${mark}</span><span class="todo-text">${escapeHtml(it.content)}</span></div>`;
+  }).join('');
+}
+
+async function loadSessions(selectId) {
+  try {
+    const res = await fetch('/api/sessions');
+    const data = await res.json();
+    state.sessions = data.sessions || [];
+    renderSessionList();
+    if (selectId) await selectSession(selectId);
+    else if (state.sessions.length) await selectSession(state.sessions[0].thread_id);
+    else newSession();
+  } catch (e) {
+    newSession();
+    toast('未连接到后端服务，请先运行 python server.py 并访问 http://127.0.0.1:8000');
+  }
+}
+
+function renderSessionList() {
+  const box = document.getElementById('sessionList');
+  box.innerHTML = '';
+  for (const s of state.sessions) {
+    const item = document.createElement('div');
+    item.className = 'session-item' + (s.thread_id === state.threadId ? ' active' : '');
+    item.innerHTML = `
+      <div class="session-meta">
+        <div class="session-title">${escapeHtml(s.title)}</div>
+        <div class="session-sub"><span class="badge badge-${s.status}">${statusText(s.status)}</span><span>${s.workspace_name ? escapeHtml(s.workspace_name) : s.thread_id.slice(0, 6)}</span></div>
+      </div>
+      <button class="del-btn" title="删除会话">×</button>`;
+    item.onclick = () => selectSession(s.thread_id);
+    item.querySelector('.del-btn').onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm('确定删除该会话及其 checkpoint 记录吗？')) return;
+      await fetch('/api/sessions/' + s.thread_id, { method: 'DELETE' });
+      await loadSessions(state.threadId === s.thread_id ? null : state.threadId);
+    };
+    box.appendChild(item);
+  }
+}
+
+async function refreshSessions() {
+  const res = await fetch('/api/sessions');
+  const data = await res.json();
+  state.sessions = data.sessions || [];
+  renderSessionList();
+}
+
+async function selectSession(threadId) {
+  const res = await fetch('/api/sessions/' + threadId);
+  if (!res.ok) return;
+  const data = await res.json();
+
+  state.threadId = threadId;
+  state.approvals = data.approvals || [];
+  state.stoppedNotified = (data.status === 'stopped');
+  state.workspace = data.workspace || state.defaultWorkspace || '';
+  updateWorkspaceUI();
+  document.getElementById('topTitle').textContent = data.title || '会话';
+  document.getElementById('threadTag').textContent = threadId;
+
+  const box = document.getElementById('messages');
+  box.innerHTML = '';
+  for (const m of (data.messages || [])) {
+    if (m.role === 'user') appendUser(m.content);
+    else if (m.role === 'assistant') {
+      const hasOnlyTools = !m.content && m.tool_calls && m.tool_calls.length;
+      if (!hasOnlyTools) appendAssistant(m.content, m.tool_calls || []);
+      else appendAssistant('', m.tool_calls || []);
+    } else if (m.role === 'tool') appendToolResult(m);
+  }
+  renderTodos(data.todos || []);
+
+  updateStatusUI(data.status || 'idle');
+  if (data.status === 'stopped' && data.messages && data.messages.length) {
+    const card = document.createElement('div');
+    card.className = 'notice notice-warn';
+    card.textContent = '该会话处于「已停止」状态，进度保存在 checkpoint 中。点击右上角「继续」即可恢复任务。';
+    appendNode(card);
+  }
+  if (data.approvals && data.approvals.length) renderApprovals();
+
+  connectEvents(threadId);
+  renderSessionList();
+  box.scrollTop = box.scrollHeight;
+}
+
+function newSession() {
+  if (state.es) { state.es.close(); state.es = null; }
+  clearApprovalCards();
+  state.threadId = genId();
+  state.approvals = [];
+  state.stoppedNotified = false;
+  // 新建会话默认沿用当前已选工作区（尚未点过则稍后使用后端默认工作区）
+  updateWorkspaceUI();
+  document.getElementById('topTitle').textContent = '新会话';
+  document.getElementById('threadTag').textContent = state.threadId;
+  document.getElementById('messages').innerHTML = `
+    <div class="empty-hint">
+      <h2>你好，我是冰冰冰-Agent</h2>
+      <div>基于 LangGraph 状态图构建 · 支持 Checkpoint 断点恢复与工具审批</div>
+      <div style="margin-top:10px;font-size:13px">试试：「帮我制定计划写一个贪吃蛇 HTML 游戏」 或 「查看当前目录有哪些文件」</div>
+    </div>`;
+  renderTodos([]);
+  updateStatusUI('idle');
+  connectEvents(state.threadId);
+  renderSessionList();
+}
+
+async function sendMessage() {
+  const input = document.getElementById('inputBox');
+  const text = input.value.trim();
+  if (!text) return;
+  if (!state.threadId) state.threadId = genId();
+  if (!state.es) connectEvents(state.threadId);
+  input.value = '';
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thread_id: state.threadId, message: text, workspace: state.workspace || undefined })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.detail || '发送失败');
+      input.value = text;
+      if (res.status === 409 && state.status === 'approval') {
+        renderApprovals();
+      }
+      return;
+    }
+    if (text === '停止' || text === '/stop' || text === 'stop') {
+      updateStatusUI('stopped');
+    } else if (text === '继续' || text === '/resume' || text === 'continue') {
+      if (data.status === 'running') {
+        clearApprovalCards();
+        updateStatusUI('running');
+      }
+      if (data.message) {
+        const card = document.createElement('div');
+        card.className = 'notice';
+        card.textContent = data.message;
+        appendNode(card);
+      }
+    } else {
+      appendUser(text);
+      state.stoppedNotified = false;
+      updateStatusUI('running');
+      document.getElementById('topTitle').textContent = document.getElementById('topTitle').textContent === '新会话' ? text.slice(0, 24) : document.getElementById('topTitle').textContent;
+    }
+    refreshSessions();
+  } catch (e) {
+    toast('网络错误：' + e.message);
+  }
+}
+
+async function stopTask() {
+  if (!state.threadId) return;
+  await fetch('/api/stop', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ thread_id: state.threadId })
+  });
+  updateStatusUI('stopped');
+}
+
+async function resumeTask() {
+  if (!state.threadId) return;
+  const res = await fetch('/api/resume', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ thread_id: state.threadId })
+  });
+  const data = await res.json();
+  if (!res.ok) { toast(data.detail || '无法继续'); return; }
+  if (data.status === 'running') {
+    clearApprovalCards();
+    updateStatusUI('running');
+  }
+  if (data.message) toast(data.message);
+}
+
+function onKeyDown(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+}
+
+function toggleTodos() {
+  const p = document.getElementById('todoPanel');
+  p.style.display = p.style.display === 'none' ? 'block' : 'none';
+}
+
+/* ---------------- 工作区选择与本地目录浏览 ---------------- */
+function shortWsName(p) {
+  if (!p) return '选择工作区';
+  const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/);
+  return parts[parts.length - 1] || p;
+}
+
+function updateWorkspaceUI() {
+  const name = state.workspace ? shortWsName(state.workspace) : '选择工作区';
+  document.getElementById('wsBtnName').textContent = name;
+  document.getElementById('wsBtnName').title = state.workspace || '';
+  document.getElementById('btnWorkspace').title = state.workspace
+    ? '当前工作区：' + state.workspace + '（点击切换）'
+    : '选择工作区';
+  const p = document.getElementById('inputWsPath');
+  p.textContent = state.workspace || '-';
+  p.title = state.workspace || '';
+}
+
+async function loadWorkspaces() {
+  try {
+    const res = await fetch('/api/workspaces');
+    const data = await res.json();
+    state.workspaces = data.workspaces || [];
+    state.defaultWorkspace = data.default || '';
+    if (!state.workspace) {
+      state.workspace = state.defaultWorkspace;
+      updateWorkspaceUI();
+    }
+    renderWsList();
+  } catch (e) {
+    // 静默失败，用户手动打开下拉时再重试
+  }
+}
+
+function toggleWsDropdown(e) {
+  if (e) e.stopPropagation();
+  const dd = document.getElementById('wsDropdown');
+  const willOpen = !dd.classList.contains('open');
+  dd.classList.toggle('open', willOpen);
+  if (willOpen) {
+    document.getElementById('wsSearch').value = '';
+    loadWorkspaces().then(() => renderWsList());
+    setTimeout(() => document.getElementById('wsSearch').focus(), 50);
+  }
+}
+
+function closeWsDropdown() {
+  document.getElementById('wsDropdown').classList.remove('open');
+}
+
+document.addEventListener('click', (e) => {
+  const picker = document.getElementById('wsPicker');
+  if (picker && !picker.contains(e.target)) closeWsDropdown();
+});
+
+function renderWsList() {
+  const box = document.getElementById('wsList');
+  if (!box) return;
+  const q = (document.getElementById('wsSearch').value || '').trim().toLowerCase();
+  const items = state.workspaces.filter(w =>
+    !q || (w.name || '').toLowerCase().includes(q) || (w.path || '').toLowerCase().includes(q)
+  );
+  if (!items.length) {
+    box.innerHTML = '<div class="ws-empty">没有匹配的工作区，可点击下方「选择本地文件夹」</div>';
+    return;
+  }
+  box.innerHTML = '';
+  for (const w of items) {
+    const div = document.createElement('div');
+    div.className = 'ws-item' + (w.path === state.workspace ? ' active' : '');
+    const style = w.exists === false ? 'opacity:.5;' : '';
+    div.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="${style}"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+      <div class="ws-item-text" style="${style}">
+        <div class="ws-item-name">${escapeHtml(w.name || shortWsName(w.path))}</div>
+        <div class="ws-item-path">${escapeHtml(w.path)}</div>
+      </div>
+      ${w.path === state.workspace ? '<span class="ws-check">✓</span>' : ''}`;
+    div.onclick = () => chooseWorkspace(w.path);
+    box.appendChild(div);
+  }
+}
+
+async function chooseWorkspace(path) {
+  try {
+    const res = await fetch('/api/workspace', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thread_id: state.threadId, path })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.detail || '设置工作区失败');
+      return false;
+    }
+    state.workspace = data.workspace;
+    state.workspaceName = data.workspace_name;
+    updateWorkspaceUI();
+    closeWsDropdown();
+    await loadWorkspaces();
+    refreshSessions().catch(() => {});
+    toast('工作区已切换：' + data.workspace);
+    return true;
+  } catch (e) {
+    toast('网络错误：' + e.message);
+    return false;
+  }
+}
+
+async function pickLocalFolder() {
+  closeWsDropdown();
+  if (pickingFolder) {
+    toast('文件资源管理器窗口已经打开，请在弹出的窗口中选择文件夹');
+    return;
+  }
+  pickingFolder = true;
+  const label = document.getElementById('wsPickLocalText');
+  if (label) label.textContent = '正在打开…';
+  try {
+    const res = await fetch('/api/pick-folder', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initial_dir: state.workspace || '' })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.detail || '打开文件夹选择器失败');
+      return;
+    }
+    // 用户在原生窗口中选中了文件夹 -> 直接设为当前会话工作区；取消则不打扰
+    if (data.path) {
+      await chooseWorkspace(data.path);
+    }
+  } catch (e) {
+    toast('网络错误：' + e.message);
+  } finally {
+    pickingFolder = false;
+    if (label) label.textContent = '选择本地文件夹';
+  }
+}
+
+loadWorkspaces().then(() => loadSessions());
+</script>
+</body>
+</html>
