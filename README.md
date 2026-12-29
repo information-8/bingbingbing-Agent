@@ -1,4 +1,5 @@
 # 冰冰冰-Agent（bingbingbing-Agent）
+这你冰我？
 
 基于 **LangGraph** 状态图实现的轻量级 Coding Agent Harness，参考 `nanocode` 的极简工具集思路扩展而来。支持 **命令行（CLI）** 与 **Web（FastAPI + SSE）** 两种交互方式，内置 **SQLite 断点持久化**、**随时停止 / 断点续跑**、**危险工具人工审批（Human-in-the-loop）** 与 **Todo 计划管理**。
 
