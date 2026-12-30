@@ -13,6 +13,34 @@
 - **工作区隔离**：支持启动时或运行中指定/切换工作区目录（`workspace`），相对路径文件操作与 shell 命令均限定在该目录下执行。
 - **Web 图形界面**：内置会话列表管理、历史会话恢复、最近工作区记录与系统文件夹选择器，通过 SSE 实时推送模型回复、工具调用与待办更新。
 
+## 🔄 从原生 ReAct（nanocode）到 Harness Agent
+
+### 1. `nanocode.py`：ReAct Agent 的原生实现
+
+`nanocode.py` 是不依赖任何 Agent 框架、纯手写 ReAct 循环的最小原型：
+
+- **自带 6 个基础工具**：`read`、`write`、`edit`、`glob`、`grep`、`bash`，手工拼 JSON Schema 传给模型。
+- **原生 ReAct 闭环**：通过 `urllib` 直接请求大模型接口，在内层 `while True` 循环里完成「模型推理返回 `tool_calls` → 本地执行工具 → 结果以 `role="tool"` 追加进 `messages` → 再次请求模型」，直到模型不再请求工具才结束。
+- **原型的局限**：对话状态只存在内存 `messages` 列表里，进程退出即丢失；模型一次返回多个工具会连续跑完，无法中途打断；`bash` / `write` 直接执行无审批；也没有任务计划管理。
+
+### 2. 基于 Harness 的改造：从“能跑”到“可控、可恢复”
+
+**Harness（运行外壳 / 脚手架）** 是包裹在模型之外的运行时基础设施：模型只负责思考与决策，Harness 负责循环调度、状态持久化、权限管控、工具执行环境与人机交互。
+
+本项目保留了 `nanocode` 的极简工具集思路，但没有直接调用预置的 `create_agent` 黑盒，而是用 LangGraph `StateGraph` 显式编排 `llm_call` 与 `tool_node`，把它改造成了完整的 Harness Agent：
+
+| 维度 | 原生 ReAct（`nanocode.py`） | Harness Agent（冰冰冰-Agent） |
+| --- | --- | --- |
+| 循环实现 | 手写嵌套 `while` 循环 | LangGraph `StateGraph`（`llm_call ↔ tool_node`） |
+| 工具执行粒度 | 一轮 `for` 循环把所有工具跑完 | 每次只执行 1 个工具并立即写入 checkpoint，避免重放副作用 |
+| 状态与持久化 | 仅内存 `messages`，退出即丢 | `AsyncSqliteSaver` 落盘 SQLite，支持跨进程恢复 `thread_id` |
+| 停止与续跑 | 只能 `Ctrl+C` 强杀，进度全丢 | 检查停止标志 + 杀干净 bash 进程树，支持「继续」从断点恢复 |
+| 人工审批 | 无，`bash` / `write` 直接执行 | `interrupt()` 挂起审批，支持批准、拒绝及附理由反馈模型 |
+| 任务计划 | 无 | 新增 `todo` 工具，写入 `State.todos` 并同步到 Web 面板 |
+| 工作区与交互 | 固定启动目录；仅 CLI | 支持指定/切换工作区；提供 CLI 与 FastAPI + SSE Web 双端界面 |
+
+> 一句话总结：`nanocode` 验证了“模型 + 工具 + while 循环”就是最小 ReAct Agent；而 Harness 改造解决的是这个循环在真实场景中的**状态不丢、随时可停、危险可控、计划可视、多端可用**。
+
 ## 🏗️ 架构设计
 
 ### 状态图流转

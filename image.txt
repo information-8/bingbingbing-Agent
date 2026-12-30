@@ -1,0 +1,20 @@
+从原生 ReAct（nanocode）到 Harness Agent（冰冰冰-Agent）
+
+1. nanocode：ReAct Agent 的原生手写实现
+nanocode.py 是不依赖任何 Agent 框架的 ReAct Agent 原生实现。
+它手写了 6 个基础工具（read、write、edit、glob、grep、bash）及其 JSON Schema，通过 urllib 直接请求大模型接口，并用一个内层 while 循环跑通 ReAct 核心闭环：
+模型思考并返回 tool_calls → 本地执行对应工具 → 将结果以 role="tool" 追加回 messages → 再次调用模型，直到模型不再请求工具、直接给出最终回复。
+这种写法直观展示了 ReAct「推理（Reasoning）+ 行动（Acting）」的本质，但所有状态只保存在内存 messages 列表中，工具一请求就连续执行完，既无法持久化、也无法中途干预，属于“能跑起来的最小 Agent 原型”。
+
+2. 基于 Harness 的改造：把“裸循环”升级为可控、可恢复的工程系统
+Harness（运行外壳 / 脚手架）指的是包裹在模型之外的一整套运行时基础设施：模型只负责“思考与决策”，Harness 负责“循环调度、状态管理、权限边界、工具执行环境与人机交互”。
+本项目在保留 nanocode 极简工具集思路的基础上，基于 LangGraph 将 nanocode 改造为 Harness Agent（没有直接调用预置的 create_agent，而是用 StateGraph 显式编排 llm_call 与 tool_node 两个节点），主要补齐了原生 ReAct 缺失的工程能力：
+
+- 状态图与单工具步进：把内层 while 循环拆成 START → llm_call → tool_node 状态图；tool_node 每次只执行 1 个待办工具并立即写入 checkpoint，避免中断恢复时重放已执行的工具。
+- SQLite 断点持久化：引入 AsyncSqliteSaver 将对话历史、待办事项与执行进度落盘到本地 SQLite，进程重启后仍可凭 thread_id 恢复会话。
+- 随时停止与断点续跑：在节点入口及审批后检查停止信号，可中断正在执行的 bash 子进程树；发送「继续」即可从上一个 super-step 断点恢复。
+- 危险工具人工审批（Human-in-the-loop）：bash 与 write 执行前通过 interrupt() 挂起，支持批准、拒绝及附带拒绝理由反馈给模型调整方案。
+- Todo 计划与工作区隔离：新增第 7 个 todo 工具并纳入图状态 State.todos 持久化；支持指定与切换工作区，约束相对路径与 shell 命令的执行范围。
+- 双端交互界面：在原生命令行（CLI）之外，新增 FastAPI + SSE 的 Web 界面，支持会话管理、实时流式输出、审批弹窗与 Todo 面板展示。
+
+一句话总结：nanocode 验证了“模型 + 工具 + while 循环”就是最小 ReAct Agent；而 Harness 改造解决的是这个循环在真实使用中的状态不丢、随时可停、危险可控、计划可视和多端可用的问题。
